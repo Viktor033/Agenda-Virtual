@@ -245,7 +245,17 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
                         >
                           <div>
                             <div className="flex justify-between items-start gap-1">
-                              <h4 className="font-bold truncate leading-none">{app.patientName}</h4>
+                              <h4 className="font-bold truncate leading-none flex items-center gap-1">
+                                <span className="truncate">{app.patientName}</span>
+                                {app.reminderSent && (
+                                  <span
+                                    title="Recordatorio enviado al paciente"
+                                    className="text-[9px] shrink-0"
+                                  >
+                                    🔔
+                                  </span>
+                                )}
+                              </h4>
                               <span className="text-[8px] px-1 rounded-md bg-white/75 font-bold tracking-wide shrink-0">
                                 {new Date(app.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                               </span>
@@ -345,7 +355,14 @@ export const CalendarGrid: React.FC<CalendarGridProps> = ({
                           className={`absolute left-1 right-1 p-2 rounded-lg border text-[9px] md:text-[10px] font-medium transition-all duration-200 shadow-sm cursor-pointer hover:shadow flex flex-col justify-between overflow-hidden group ${statusClasses}`}
                         >
                           <div>
-                            <h4 className="font-bold truncate leading-tight">{app.patientName}</h4>
+                            <h4 className="font-bold truncate leading-tight flex items-center gap-1">
+                              <span className="truncate">{app.patientName}</span>
+                              {app.reminderSent && (
+                                <span title="Recordatorio enviado al paciente" className="text-[8px] shrink-0">
+                                  🔔
+                                </span>
+                              )}
+                            </h4>
                             <p className="text-[8px] opacity-90 truncate leading-none mt-0.5">{app.serviceName}</p>
                           </div>
                         </div>

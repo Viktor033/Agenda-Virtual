@@ -17,12 +17,23 @@ import { SaaSAdminTab } from '../components/SaaSAdminTab';
 import { SaaSUsersTab } from '../components/SaaSUsersTab';
 import { WhatsAppBotTab } from '../components/WhatsAppBotTab';
 import { ThemeToggleButton } from '../components/ThemeToggleButton';
-import { Professional, Appointment, Service, Patient } from '../types';
+import { RemindersModal } from '../components/RemindersModal';
+import { Professional, Appointment, Service, Patient, ReminderLog, ReminderSettings } from '../types';
 import { UserSession } from '../services/authService';
 import * as patientService from '../services/patientService';
 import * as serviceService from '../services/serviceService';
 import * as appointmentService from '../services/appointmentService';
 import * as professionalService from '../services/professionalService';
+import {
+  buildMailtoUrl,
+  buildReminderMessage,
+  buildWhatsAppUrl,
+  loadReminderLogs,
+  loadReminderSettings,
+  saveReminderLogs,
+  saveReminderSettings,
+  triggerBackendReminder,
+} from '../services/reminderService';
 
 interface DashboardProps {
   user: UserSession;
@@ -55,6 +66,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isServiceModalOpen, setIsServiceModalOpen] = useState<boolean>(false);
   const [isPatientModalOpen, setIsPatientModalOpen] = useState<boolean>(false);
   const [isSaaSUserModalOpen, setIsSaaSUserModalOpen] = useState<boolean>(false);
+  const [isRemindersModalOpen, setIsRemindersModalOpen] = useState<boolean>(false);
+
+  // Estado de configuración e historial de recordatorios a pacientes
+  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(() => loadReminderSettings());
+  const [reminderLogs, setReminderLogs] = useState<ReminderLog[]>(() => loadReminderLogs());
   
   // Estados para Modal de Confirmación de Eliminación Customizado (Premium UX)
   const [isConfirmDeleteOpen, setIsConfirmDeleteOpen] = useState<boolean>(false);
@@ -123,11 +139,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
     { id: 3, name: 'Roberto Gil', email: 'roberto@gmail.com', phone: '+54 9 11 5544-3322' }
   ]);
 
-  const [appointments, setAppointments] = useState<Appointment[]>([
-    { id: 101, professionalId: 1, patientId: 1, patientName: 'Juan Pérez', serviceName: 'Consulta de Diagnóstico', startTime: '2026-05-19T09:00:00', endTime: '2026-05-19T09:30:00', status: 'confirmed' },
-    { id: 102, professionalId: 1, patientId: 2, patientName: 'Maria Sosa', serviceName: 'Asesoría Personalizada', startTime: '2026-05-19T10:30:00', endTime: '2026-05-19T11:15:00', status: 'pending' },
-    { id: 103, professionalId: 2, patientId: 3, patientName: 'Roberto Gil', serviceName: 'Servicio Estándar', startTime: '2026-05-19T10:00:00', endTime: '2026-05-19T11:00:00', status: 'confirmed' }
-  ]);
+  const [appointments, setAppointments] = useState<Appointment[]>(() => {
+    const formatDatePrefix = (offsetDays: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    const today = formatDatePrefix(0);
+    const tomorrow = formatDatePrefix(1);
+    return [
+      { id: 101, professionalId: 1, patientId: 1, patientName: 'Juan Pérez', serviceName: 'Consulta de Diagnóstico', startTime: `${today}T09:00:00`, endTime: `${today}T09:30:00`, status: 'confirmed' },
+      { id: 102, professionalId: 1, patientId: 2, patientName: 'Maria Sosa', serviceName: 'Asesoría Personalizada', startTime: `${today}T10:30:00`, endTime: `${today}T11:15:00`, status: 'pending' },
+      { id: 103, professionalId: 1, patientId: 3, patientName: 'Roberto Gil', serviceName: 'Servicio Estándar', startTime: `${tomorrow}T10:00:00`, endTime: `${tomorrow}T11:00:00`, status: 'confirmed' }
+    ];
+  });
 
   // ─── Carga inicial desde la API ──────────────────────────────────────────────
   // Solo para el rol PROFESSIONAL (el ADMIN usa sus propios datos de SaaS)
@@ -219,11 +247,116 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setSelectedDate(newDate);
   };
 
+  const handleUpdateReminderSettings = (nextSettings: ReminderSettings) => {
+    setReminderSettings(nextSettings);
+    saveReminderSettings(nextSettings);
+  };
+
+  const dispatchReminder = (
+    appointment: Appointment,
+    options?: {
+      channel?: 'whatsapp' | 'email';
+      openExternal?: boolean;
+      customMessage?: string;
+      automatic?: boolean;
+      silent?: boolean;
+    }
+  ) => {
+    const channel = options?.channel || reminderSettings.defaultChannel;
+    const patient = patients.find((p) => p.id === appointment.patientId);
+    const prof = allProfessionals.find((p) => p.id === appointment.professionalId);
+
+    const message =
+      options?.customMessage ||
+      buildReminderMessage({
+        patientName: appointment.patientName,
+        serviceName: appointment.serviceName,
+        professionalName: prof?.name || 'Especialista',
+        startTime: appointment.startTime,
+        clinicName: tenantName,
+        template: reminderSettings.template,
+      });
+
+    const sentAt = new Date().toISOString();
+
+    setAppointments((prev) =>
+      prev.map((app) =>
+        app.id === appointment.id
+          ? { ...app, reminderSent: true, reminderSentAt: sentAt, reminderChannel: channel }
+          : app
+      )
+    );
+
+    const newLog: ReminderLog = {
+      id: `${appointment.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      appointmentId: appointment.id,
+      patientName: appointment.patientName,
+      patientPhone: channel === 'email' ? patient?.email || 'Sin correo' : patient?.phone || 'Sin teléfono',
+      channel,
+      message,
+      sentAt,
+      automatic: Boolean(options?.automatic),
+    };
+
+    setReminderLogs((prev) => {
+      const updated = [newLog, ...prev];
+      saveReminderLogs(updated);
+      return updated;
+    });
+
+    void triggerBackendReminder(appointment.id, channel, message);
+
+    if (options?.openExternal) {
+      if (channel === 'whatsapp' && patient?.phone) {
+        window.open(buildWhatsAppUrl(patient.phone, message), '_blank', 'noopener,noreferrer');
+      } else if (channel === 'email' && patient?.email) {
+        window.open(
+          buildMailtoUrl(patient.email, `Recordatorio de turno - ${tenantName}`, message),
+          '_blank',
+          'noopener,noreferrer'
+        );
+      }
+    }
+
+    if (!options?.silent) {
+      setSuccessTitle('¡Recordatorio Enviado!');
+      setSuccessMessage(
+        `Se envió el recordatorio del turno a ${appointment.patientName} por ${
+          channel === 'whatsapp' ? 'WhatsApp' : 'correo electrónico'
+        }.`
+      );
+      setIsSuccessOpen(true);
+    }
+  };
+
+  const handleSendBulkReminders = (appointmentsToNotify: Appointment[]) => {
+    if (appointmentsToNotify.length === 0) return;
+
+    appointmentsToNotify.forEach((app) => {
+      dispatchReminder(app, {
+        channel: reminderSettings.defaultChannel,
+        openExternal: false,
+        automatic: false,
+        silent: true,
+      });
+    });
+
+    setSuccessTitle('¡Recordatorios Enviados!');
+    setSuccessMessage(
+      `Se enviaron ${appointmentsToNotify.length} recordatorios por ${
+        reminderSettings.defaultChannel === 'whatsapp' ? 'WhatsApp' : 'correo electrónico'
+      }.`
+    );
+    setIsSuccessOpen(true);
+  };
+
   const handleCreateAppointment = (data: {
     professionalId: number;
     patientId: number;
     serviceId: number;
     startTime: string;
+    sendReminder: boolean;
+    reminderChannel: 'whatsapp' | 'email';
   }) => {
     const selectedService = services.find(s => s.id === data.serviceId);
     const selectedPatient = patients.find(p => p.id === data.patientId);
@@ -250,15 +383,33 @@ export const Dashboard: React.FC<DashboardProps> = ({
       serviceName: selectedService.name,
       startTime: formatISO(start),
       endTime: formatISO(end),
-      status: 'confirmed'
+      status: 'confirmed',
+      reminderSent: data.sendReminder,
+      reminderSentAt: data.sendReminder ? new Date().toISOString() : undefined,
+      reminderChannel: data.sendReminder ? data.reminderChannel : undefined,
     };
 
-    setAppointments([...appointments, newApp]);
+    setAppointments((prev) => [...prev, newApp]);
     setIsModalOpen(false);
+
+    if (data.sendReminder) {
+      dispatchReminder(newApp, {
+        channel: data.reminderChannel,
+        openExternal: false,
+        automatic: true,
+        silent: true,
+      });
+    }
 
     // Disparador de Notificación de Éxito
     setSuccessTitle('¡Cita Agendada!');
-    setSuccessMessage(`El turno para ${selectedPatient.name} fue registrado con éxito.`);
+    setSuccessMessage(
+      data.sendReminder
+        ? `El turno para ${selectedPatient.name} fue registrado y se envió el recordatorio por ${
+            data.reminderChannel === 'whatsapp' ? 'WhatsApp' : 'correo'
+          }.`
+        : `El turno para ${selectedPatient.name} fue registrado con éxito.`
+    );
     setIsSuccessOpen(true);
   };
 
@@ -730,6 +881,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       Limpiar Cancelados
                     </button>
                   )}
+                  {(() => {
+                    const pendingRemindersCount = appointments.filter(
+                      (app) => app.status !== 'cancelled' && !app.reminderSent
+                    ).length;
+                    return (
+                      <button
+                        onClick={() => setIsRemindersModalOpen(true)}
+                        className="w-full sm:w-auto px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 rounded-xl font-semibold text-xs md:text-sm shadow-sm transition-all duration-200 flex items-center justify-center gap-2"
+                      >
+                        <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        Recordatorios
+                        {pendingRemindersCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold leading-none">
+                            {pendingRemindersCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
                   <button
                     onClick={() => {
                       setTargetProfId(user.role === 'PROFESSIONAL' ? user.professionalId : undefined);
@@ -911,6 +1083,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         patients={patients}
         defaultProfessionalId={targetProfId}
         defaultHour={targetHour}
+        defaultDate={selectedDate}
+        defaultSendReminder={reminderSettings.autoSendOnCreate}
+        defaultReminderChannel={reminderSettings.defaultChannel}
         onSubmit={handleCreateAppointment}
       />
 
@@ -967,12 +1142,35 @@ export const Dashboard: React.FC<DashboardProps> = ({
           setIsDetailModalOpen(false);
           setSelectedAppointment(null);
         }}
-        appointment={selectedAppointment}
+        appointment={
+          selectedAppointment
+            ? appointments.find((a) => a.id === selectedAppointment.id) || selectedAppointment
+            : null
+        }
         professionals={allProfessionals}
         services={services}
         patients={patients}
+        tenantName={tenantName}
+        reminderTemplate={reminderSettings.template}
+        defaultChannel={reminderSettings.defaultChannel}
         onCancelAppointment={handleCancelAppointment}
         onConfirmAppointment={handleConfirmAppointment}
+        onSendReminder={(app, options) => dispatchReminder(app, options)}
+      />
+
+      {/* Modal de Centro de Recordatorios a Pacientes */}
+      <RemindersModal
+        isOpen={isRemindersModalOpen}
+        onClose={() => setIsRemindersModalOpen(false)}
+        appointments={appointments}
+        patients={patients}
+        professionals={allProfessionals}
+        tenantName={tenantName}
+        settings={reminderSettings}
+        onUpdateSettings={handleUpdateReminderSettings}
+        logs={reminderLogs}
+        onSendReminder={(app, options) => dispatchReminder(app, options)}
+        onSendBulkReminders={handleSendBulkReminders}
       />
 
       {/* Modal de Registro y Modificación de Usuarios Inquilinos (Premium UX) */}

@@ -37,4 +37,25 @@ export interface Appointment {
   startTime: string;
   endTime: string;
   status: AppointmentStatus;
+  reminderSent?: boolean;
+  reminderSentAt?: string;
+  reminderChannel?: 'whatsapp' | 'email';
+}
+
+export interface ReminderLog {
+  id: string;
+  appointmentId: number;
+  patientName: string;
+  patientPhone: string;
+  channel: 'whatsapp' | 'email';
+  message: string;
+  sentAt: string;
+  automatic: boolean;
+}
+
+export interface ReminderSettings {
+  autoSendOnCreate: boolean;
+  hoursBefore: number;
+  defaultChannel: 'whatsapp' | 'email';
+  template: string;
 }

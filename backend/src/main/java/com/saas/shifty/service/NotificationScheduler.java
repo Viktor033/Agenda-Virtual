@@ -19,7 +19,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
@@ -31,6 +34,7 @@ public class NotificationScheduler {
     private final ProfessionalRepository professionalRepository;
     private final ServiceRepository serviceRepository;
 
+    private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", new Locale("es", "ES"));
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
     /**
@@ -100,5 +104,51 @@ public class NotificationScheduler {
         } finally {
             TenantContext.clear();
         }
+    }
+
+    /**
+     * Envía un recordatorio inmediato para una cita específica (disparado manualmente o al crear el turno).
+     */
+    public Map<String, Object> sendImmediateReminder(Appointment appointment, String channel, String customMessage) {
+        String normalizedChannel = (channel != null && "email".equalsIgnoreCase(channel.trim())) ? "email" : "whatsapp";
+
+        Patient patient = patientRepository.findById(appointment.getPatientId()).orElse(null);
+        Professional professional = professionalRepository.findById(appointment.getProfessionalId()).orElse(null);
+        Service service = serviceRepository.findById(appointment.getServiceId()).orElse(null);
+
+        String patientName = patient != null ? patient.getName() : "Paciente";
+        String profName = professional != null ? professional.getName() : "Especialista";
+        String serviceName = service != null ? service.getName() : "Tratamiento";
+        String recipient = patient != null
+                ? ("email".equals(normalizedChannel) ? patient.getEmail() : patient.getPhone())
+                : "Sin contacto";
+
+        String formattedDate = appointment.getStartTime() != null
+                ? appointment.getStartTime().format(DATE_FORMATTER)
+                : "próximamente";
+        String formattedTime = appointment.getStartTime() != null
+                ? appointment.getStartTime().format(TIME_FORMATTER)
+                : "--:--";
+
+        String finalMessage = (customMessage != null && !customMessage.isBlank())
+                ? customMessage.trim()
+                : String.format(
+                        "Hola *%s*, te recordamos tu turno de *%s* con *%s* el *%s* a las *%s hs*. Por favor avísanos si necesitas reprogramar.",
+                        patientName, serviceName, profName, formattedDate, formattedTime
+                );
+
+        log.info("📲 [Reminder Engine] Enviando recordatorio inmediato por {} para {} ({})",
+                normalizedChannel.toUpperCase(), patientName, recipient);
+        log.info("💬 [Reminder SENT] Cita ID: {} | Mensaje: {}", appointment.getId(), finalMessage);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "sent");
+        result.put("appointmentId", appointment.getId());
+        result.put("patientName", patientName);
+        result.put("recipient", recipient);
+        result.put("channel", normalizedChannel);
+        result.put("message", finalMessage);
+        result.put("sentAt", LocalDateTime.now().toString());
+        return result;
     }
 }

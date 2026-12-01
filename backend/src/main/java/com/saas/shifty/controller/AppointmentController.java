@@ -3,6 +3,7 @@ package com.saas.shifty.controller;
 import com.saas.shifty.config.tenant.TenantContext;
 import com.saas.shifty.entity.Appointment;
 import com.saas.shifty.repository.AppointmentRepository;
+import com.saas.shifty.service.NotificationScheduler;
 import com.saas.shifty.service.PlanLimitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +22,7 @@ public class AppointmentController {
 
     private final AppointmentRepository appointmentRepository;
     private final PlanLimitService planLimitService;
+    private final NotificationScheduler notificationScheduler;
 
     @GetMapping
     public ResponseEntity<List<Appointment>> getAllAppointments() {
@@ -58,6 +60,27 @@ public class AppointmentController {
 
         Appointment saved = appointmentRepository.save(existing);
         return ResponseEntity.ok(saved);
+    }
+
+    @PostMapping("/{id}/reminder")
+    public ResponseEntity<Map<String, Object>> sendReminder(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body) {
+
+        Appointment existing = appointmentRepository.findById(id)
+                .orElseThrow(() -> new jakarta.persistence.EntityNotFoundException("Cita no encontrada"));
+
+        if ("cancelled".equalsIgnoreCase(existing.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "status", "error",
+                    "message", "No se puede enviar un recordatorio para un turno cancelado"
+            ));
+        }
+
+        String channel = body != null ? body.get("channel") : "whatsapp";
+        String customMessage = body != null ? body.get("message") : null;
+        Map<String, Object> response = notificationScheduler.sendImmediateReminder(existing, channel, customMessage);
+        return ResponseEntity.ok(response);
     }
 
     @DeleteMapping("/{id}")
