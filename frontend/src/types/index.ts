@@ -24,6 +24,7 @@ export interface Patient {
   name: string;
   email: string;
   phone: string;
+  avatar?: string;
 }
 
 export type AppointmentStatus = 'pending' | 'confirmed' | 'cancelled';

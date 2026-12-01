@@ -132,12 +132,31 @@ export const Dashboard: React.FC<DashboardProps> = ({
     { id: 3, name: 'Asesoría Personalizada', durationMinutes: 45, price: 50.00 }
   ]);
 
-  // Lista mutable de Pacientes — carga desde API con fallback local
-  const [patients, setPatients] = useState<Patient[]>([
-    { id: 1, name: 'Juan Pérez', email: 'juan@gmail.com', phone: '+54 9 11 2233-4455' },
-    { id: 2, name: 'Maria Sosa', email: 'maria@gmail.com', phone: '+54 9 11 9988-7766' },
-    { id: 3, name: 'Roberto Gil', email: 'roberto@gmail.com', phone: '+54 9 11 5544-3322' }
-  ]);
+  // Lista mutable de Pacientes — persiste en localStorage (incluyendo foto) y sincroniza con API si hay sesión
+  const [patients, setPatients] = useState<Patient[]>(() => {
+    try {
+      const saved = localStorage.getItem('demo_patients');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [
+      { id: 1, name: 'Juan Pérez', email: 'juan@gmail.com', phone: '+54 9 11 2233-4455' },
+      { id: 2, name: 'Maria Sosa', email: 'maria@gmail.com', phone: '+54 9 11 9988-7766' },
+      { id: 3, name: 'Roberto Gil', email: 'roberto@gmail.com', phone: '+54 9 11 5544-3322' }
+    ];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('demo_patients', JSON.stringify(patients));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [patients]);
 
   const [appointments, setAppointments] = useState<Appointment[]>(() => {
     const formatDatePrefix = (offsetDays: number) => {
@@ -582,15 +601,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
     name: string;
     email: string;
     phone: string;
+    avatar?: string;
   }) => {
+    const hasToken = Boolean(localStorage.getItem('auth_token'));
+
     if (data.id) {
-      try {
-        await patientService.updatePatient(data.id, data);
-      } catch {
-        // Offline mode fallback
+      if (hasToken) {
+        try {
+          await patientService.updatePatient(data.id, data);
+        } catch {
+          // Offline mode fallback
+        }
       }
       setPatients(patients.map(p => p.id === data.id
-        ? { ...p, name: data.name, email: data.email, phone: data.phone }
+        ? { ...p, name: data.name, email: data.email, phone: data.phone, avatar: data.avatar }
         : p
       ));
       setAppointments(appointments.map(app => app.patientId === data.id
@@ -600,12 +624,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
       setSuccessTitle('¡Paciente Actualizado!');
       setSuccessMessage(`La ficha de contacto del paciente "${data.name}" se actualizó.`);
     } else {
-      let newPatient: Patient = { id: Date.now(), name: data.name, email: data.email, phone: data.phone };
-      try {
-        const created = await patientService.createPatient(data);
-        if (created?.id) newPatient = created;
-      } catch {
-        // Offline mode fallback
+      let newPatient: Patient = {
+        id: Date.now(),
+        name: data.name,
+        email: data.email,
+        phone: data.phone,
+        avatar: data.avatar,
+      };
+      if (hasToken) {
+        try {
+          const created = await patientService.createPatient(data);
+          if (created?.id) newPatient = { ...created, avatar: data.avatar };
+        } catch {
+          // Offline mode fallback
+        }
       }
       setPatients([...patients, newPatient]);
       setSuccessTitle('¡Paciente Registrado!');

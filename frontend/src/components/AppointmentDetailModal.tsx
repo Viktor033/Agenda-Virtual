@@ -148,9 +148,17 @@ export const AppointmentDetailModal: React.FC<AppointmentDetailModalProps> = ({
           <div>
             <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2.5">Paciente Agendado</h4>
             <div className="border border-slate-100 rounded-xl p-4 flex items-center gap-3.5 shadow-xs">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-500 to-indigo-600 flex items-center justify-center font-extrabold text-sm text-white shadow-sm shrink-0">
-                {getInitials(appointment.patientName)}
-              </div>
+              {patient?.avatar ? (
+                <img
+                  src={patient.avatar}
+                  alt={appointment.patientName}
+                  className="w-11 h-11 rounded-xl object-cover shadow-sm shrink-0 border border-slate-200/80"
+                />
+              ) : (
+                <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-500 to-indigo-600 flex items-center justify-center font-extrabold text-sm text-white shadow-sm shrink-0">
+                  {getInitials(appointment.patientName)}
+                </div>
+              )}
               <div className="overflow-hidden flex-1">
                 <h5 className="font-bold text-slate-800 text-sm leading-none">{appointment.patientName}</h5>
                 {patient ? (

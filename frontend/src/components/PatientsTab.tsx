@@ -60,10 +60,24 @@ export const PatientsTab: React.FC<PatientsTabProps> = ({
         {patients.map((pat) => (
           <div key={pat.id} className="bg-white rounded-2xl border border-slate-100 p-6 shadow-sm hover:shadow-md transition-all duration-200 flex items-center gap-4 relative overflow-hidden group">
             
-            {/* Círculo con Iniciales del Paciente */}
-            <div className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${getGradientByName(pat.name)} flex items-center justify-center font-extrabold text-sm text-white shrink-0 shadow-md`}>
-              {getInitials(pat.name)}
-            </div>
+            {/* Foto o Círculo con Iniciales del Paciente */}
+            {pat.avatar ? (
+              <img
+                src={pat.avatar}
+                alt={pat.name}
+                onClick={() => onEditPatient(pat)}
+                title="Cambiar foto o editar ficha"
+                className="w-12 h-12 rounded-2xl object-cover shrink-0 shadow-md border border-slate-200/80 cursor-pointer"
+              />
+            ) : (
+              <div
+                onClick={() => onEditPatient(pat)}
+                title="Subir foto o editar ficha"
+                className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${getGradientByName(pat.name)} flex items-center justify-center font-extrabold text-sm text-white shrink-0 shadow-md cursor-pointer`}
+              >
+                {getInitials(pat.name)}
+              </div>
+            )}
 
             {/* Ficha descriptiva */}
             <div className="flex-1 overflow-hidden">
