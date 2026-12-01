@@ -133,6 +133,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Solo para el rol PROFESSIONAL (el ADMIN usa sus propios datos de SaaS)
   useEffect(() => {
     if (user.role !== 'PROFESSIONAL') return;
+    if (!localStorage.getItem('auth_token')) return;
 
     const loadData = async () => {
       try {

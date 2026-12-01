@@ -39,8 +39,8 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
-      // Token expirado o inválido: limpiar sesión y redirigir al login
+    if (error.response?.status === 401 && localStorage.getItem('auth_token')) {
+      // Token expirado o inválido: limpiar sesión y redirigir al inicio
       localStorage.removeItem('auth_token');
       localStorage.removeItem('active_tenant_id');
       window.location.href = '/';
